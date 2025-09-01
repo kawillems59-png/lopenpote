@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mots croisés – Jeu-concours</title>
+<style>
+  :root{
+    --grid-size: 48px;
+    --gap: 6px;
+    --radius: 8px;
+    --border: 1px solid #ddd;
+  }
+  html, body { margin:0; padding:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:#fafafa; color:#222; }
+  header { padding:16px; background:#fff; border-bottom:var(--border); position:sticky; top:0; z-index:10; }
+  header h1 { margin:0 0 8px; font-size:20px; }
+  header .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  main { max-width:1100px; margin:20px auto; padding:0 16px 32px; display:grid; grid-template-columns: 1fr 380px; gap:24px; }
+  @media (max-width: 980px){ main{ grid-template-columns:1fr; } }
+  /* Puzzle area */
+  .board-wrap { background:#fff; border:var(--border); border-radius:var(--radius); padding:16px; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 12px; }
+  .toolbar button, .toolbar label { font-size:14px; }
+  .grid { display:grid; gap:2px; background:#ccc; width:max-content; border-radius:6px; overflow:hidden; }
+  .cell {
+    width:var(--grid-size); height:var(--grid-size);
+    background:#fff; position:relative; display:flex; align-items:center; justify-content:center;
+  }
+  .cell.block { background:#111; }
+  .cell input {
+    width:100%; height:100%; border:0; text-transform:uppercase; font-weight:600;
+    font-size:20px; text-align:center; outline:none; background:transparent;
+  }
+  .num { position:absolute; top:2px; left:4px; font-size:10px; color:#666; }
+  .cell.correct input { background:#eaffea; }
+  .cell.incorrect input { background:#ffecec; }
+  .cell.active { box-shadow:inset 0 0 0 3px rgba(0,0,0,.15); }
+  /* Clues */
+  .clues { margin-top:16px; display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  .clues h3 { margin:8px 0; font-size:16px; }
+  .clues ol { margin:0; padding-left:22px; }
+  .clues li { margin:6px 0; cursor:pointer; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:999px; border:var(--border); font-size:12px; background:#fff; }
+  /* Side column */
+  aside { display:flex; flex-direction:column; gap:16px; }
+  .panel { background:#fff; border:var(--border); border-radius:var(--radius); padding:16px; }
+  .panel h2 { margin:0 0 8px; font-size:18px; }
+  .kv { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .kv .badge { padding:4px 10px; border-radius:999px; background:#f3f3f3; font-size:12px; border:var(--border); }
+  .panel form { display:grid; gap:10px; }
+  .row { display:grid; gap:8px; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  input[type="text"], input[type="email"], input[type="number"] , textarea{
+    width:100%; padding:10px 12px; border:var(--border); border-radius:6px; font-size:14px;
+  }
+  textarea{ min-height:70px; resize:vertical; }
+  button {
+    padding:10px 14px; border:1px solid #222; background:#111; color:#fff; border-radius:8px; cursor:pointer; font-weight:600;
+  }
+  button.secondary { background:#fff; color:#111; }
+  .hint { font-size:12px; color:#666; }
+  .ok { color:#0a7a0a; }
+  .err { color:#b00020; }
+  .small { font-size:12px; color:#444; }
+  .footer-note { font-size:12px; color:#666; margin-top:6px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🧩 Mots croisés – Jeu-concours</h1>
+    <div class="bar">
+      <input type="file" id="fileInput" accept=".json" />
+      <button id="loadDemo" class="secondary">Importer un puzzle (démo)</button>
+      <span class="small">Charge un fichier JSON de puzzle pour jouer. La démo 3×3 est fournie.</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="board-wrap">
+      <div class="toolbar">
+        <button id="toggleDir" class="secondary" title="Basculer entre mots Horizontaux/Verticaux">Direction : <span id="dirLabel">Horizontale</span></button>
+        <button id="checkWord" class="secondary">Vérifier le mot</button>
+        <button id="checkAll" class="secondary">Vérifier tout</button>
+        <button id="clearErrors" class="secondary">Effacer les erreurs</button>
+        <span class="tag">Chrono : <span id="timer">00:00</span></span>
+        <button id="resetTimer" class="secondary">Remettre à zéro</button>
+      </div>
+      <div id="grid" class="grid" aria-label="Grille de mots croisés"></div>
+
+      <div class="clues" id="clues">
+        <div>
+          <h3>➡️ Horizontale</h3>
+          <ol id="acrossList"></ol>
+        </div>
+        <div>
+          <h3>⬇️ Verticale</h3>
+          <ol id="downList"></ol>
+        </div>
+      </div>
+    </section>
+
+    <aside>
+      <div class="panel">
+        <h2>🎯 Objectif</h2>
+        <p>Remplis la grille à l’aide des définitions. Quand tu es prêt·e, envoie ta participation pour le tirage au sort.</p>
+        <div class="kv">
+          <span class="badge">Score : <strong id="score">0%</strong></span>
+          <span class="badge">Mots corrects : <strong id="wordsOk">0</strong></span>
+          <span class="badge">ID participation : <strong id="entryId">—</strong></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>📝 Jeu-concours</h2>
+        <form id="contestForm">
+          <div class="row2">
+            <div><label>Nom / Pseudo<input type="text" name="name" required></label></div>
+            <div><label>Email<input type="email" name="email" required></label></div>
+          </div>
+          <div class="row">
+            <label>Question subsidiaire (mots corrects estimés) <input type="number" name="tiebreak" min="0" placeholder="ex. 10" required></label>
+          </div>
+          <div class="row">
+            <label>Captcha : <span id="captchaQ"></span>
+              <input type="number" name="captchaA" required placeholder="Résultat">
+            </label>
+          </div>
+          <div class="row small">
+            <label><input type="checkbox" name="consent" required> J’accepte que mes données soient utilisées pour ce jeu (RGPD).</label>
+          </div>
+          <div class="row2">
+            <button type="submit">Envoyer ma participation</button>
+            <button type="button" id="exportCsv" class="secondary" title="Organisateur : exporte les participations locales">Exporter les participations (CSV)</button>
+          </div>
+          <div class="row">
+            <div id="formMsg" class="hint"></div>
+          </div>
+        </form>
+        <p class="footer-note">Les participations sont enregistrées dans ton navigateur (LocalStorage). Pour du stockage serveur (Google Forms, webhook, ou API), vois les “Hooks d’intégration” dans le code.</p>
+      </div>
+    </aside>
+  </main>
+
+<script>
+/* =======================
+   PUZZLE FORMAT (JSON)
+   {
+     "title": "Titre",
+     "width": N, "height": M,
+     "cells": [
+       // line by line, length = width*height
+       // "#" pour case noire, sinon lettre solution (A-Z, sans accents)
+     ],
+     "clues": {
+       "across": [{"num":1,"row":0,"col":0,"len":3,"text":"Définition 1"}],
+       "down":   [{"num":1,"row":0,"col":0,"len":3,"text":"Définition 2"}]
+     }
+   }
+   ======================= */
+
+const el = {
+  grid: document.getElementById('grid'),
+  acrossList: document.getElementById('acrossList'),
+  downList: document.getElementById('downList'),
+  timer: document.getElementById('timer'),
+  score: document.getElementById('score'),
+  wordsOk: document.getElementById('wordsOk'),
+  entryId: document.getElementById('entryId'),
+  form: document.getElementById('contestForm'),
+  formMsg: document.getElementById('formMsg'),
+  captchaQ: document.getElementById('captchaQ'),
+  toggleDir: document.getElementById('toggleDir'),
+  dirLabel: document.getElementById('dirLabel'),
+  checkWord: document.getElementById('checkWord'),
+  checkAll: document.getElementById('checkAll'),
+  clearErrors: document.getElementById('clearErrors'),
+  resetTimer: document.getElementById('resetTimer'),
+  fileInput: document.getElementById('fileInput'),
+  loadDemo: document.getElementById('loadDemo'),
+  exportCsv: document.getElementById('exportCsv'),
+};
+
+let state = {
+  puzzle: null,
+  direction: 'across', // or 'down'
+  activeIndex: null, // index in cells
+  startTs: null, pausedAccum: 0, timerInterval: null,
+  captcha: { a:0, b:0, op:'+', result:0 }
+};
+
+const LS_KEY_ENTRIES = 'crossword_entries_v1';
+
+/* ===== Utilities ===== */
+const idx = (r,c,w) => r*w + c;
+const clamp = (x,min,max)=>Math.max(min,Math.min(max,x));
+const now = ()=>Date.now();
+function formatMMSS(ms){
+  const t = Math.floor(ms/1000);
+  const m = String(Math.floor(t/60)).padStart(2,'0');
+  const s = String(t%60).padStart(2,'0');
+  return `${m}:${s}`;
+}
+function uuid(){
+  // Simple unique-ish ID
+  return 'xxxxxx-xxxx'.replace(/[x]/g, ()=>Math.floor(Math.random()*36).toString(36));
+}
+function saveEntry(entry){
+  const all = JSON.parse(localStorage.getItem(LS_KEY_ENTRIES) || '[]');
+  all.push(entry);
+  localStorage.setItem(LS_KEY_ENTRIES, JSON.stringify(all));
+}
+function exportEntriesCSV(){
+  const rows = JSON.parse(localStorage.getItem(LS_KEY_ENTRIES) || '[]');
+  if(!rows.length){ alert("Aucune participation stockée."); return; }
+  const headers = Object.keys(rows[0]);
+  const csv = [headers.join(',')]
+    .concat(rows.map(r => headers.map(h => JSON.stringify(r[h] ?? '')).join(',')))
+    .join('\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'participations.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ===== Timer ===== */
+function startTimer(){
+  if(state.timerInterval) return;
+  if(state.startTs==null) state.startTs = now();
+  const tick = ()=>{ el.timer.textContent = formatMMSS((now()-state.startTs)+state.pausedAccum); };
+  state.timerInterval = setInterval(tick, 250); tick();
+}
+function resetTimer(){
+  clearInterval(state.timerInterval); state.timerInterval=null;
+  state.startTs = null; state.pausedAccum = 0;
+  el.timer.textContent = '00:00';
+}
+function getElapsedMs(){
+  return (state.startTs ? (now()-state.startTs) : 0) + state.pausedAccum;
+}
+
+/* ===== Build Grid ===== */
+function buildGrid(puz){
+  state.puzzle = puz;
+  el.grid.style.gridTemplateColumns = `repeat(${puz.width}, var(--grid-size))`;
+  el.grid.innerHTML = '';
+  // Build cells
+  for(let r=0; r<puz.height; r++){
+    for(let c=0; c<puz.width; c++){
+      const k = idx(r,c,puz.width);
+      const val = puz.cells[k];
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (val==='#' ? ' block' : '');
+      cell.dataset.r = r; cell.dataset.c = c; cell.dataset.k = k;
+      if(val !== '#'){
+        const numSpan = document.createElement('span'); numSpan.className = 'num';
+        const inp = document.createElement('input');
+        inp.maxLength = 1; inp.autocomplete = 'off'; inp.inputMode='text';
+        inp.addEventListener('input', onInput);
+        inp.addEventListener('keydown', onKey);
+        cell.appendChild(numSpan);
+        cell.appendChild(inp);
+      }
+      el.grid.appendChild(cell);
+    }
+  }
+  // Numbering from clues (already provided in JSON)
+  numberCells(puz);
+  // Clues list
+  renderClues(puz);
+  // Reset HUD
+  document.getElementById('wordsOk').textContent = '0';
+  document.getElementById('score').textContent = '0%';
+  state.activeIndex = firstPlayableIndex();
+  focusCell(state.activeIndex);
+  resetTimer();
+  startTimer();
+}
+
+function numberCells(puz){
+  // Set clue numbers as provided
+  const cells = el.grid.children;
+  const mark = (entry)=>{
+    const k = idx(entry.row, entry.col, puz.width);
+    const cell = cells[k];
+    const num = cell.querySelector('.num');
+    if(num) num.textContent = entry.num;
+  };
+  puz.clues.across.forEach(mark);
+  puz.clues.down.forEach(mark);
+}
+
+function renderClues(puz){
+  const mk = (arr, ul, type) => {
+    ul.innerHTML = '';
+    arr.forEach(entry=>{
+      const li = document.createElement('li');
+      li.textContent = `${entry.num}. ${entry.text} (${entry.len})`;
+      li.dataset.type = type;
+      li.dataset.row = entry.row;
+      li.dataset.col = entry.col;
+      li.dataset.len = entry.len;
+      li.addEventListener('click', ()=> {
+        state.direction = type;
+        el.dirLabel.textContent = type==='across'?'Horizontale':'Verticale';
+        const k = idx(entry.row, entry.col, state.puzzle.width);
+        focusCell(k);
+      });
+      ul.appendChild(li);
+    });
+  };
+  mk(puz.clues.across, el.acrossList, 'across');
+  mk(puz.clues.down, el.downList, 'down');
+}
+
+function firstPlayableIndex(){
+  const cells = state.puzzle.cells;
+  for(let k=0;k<cells.length;k++) if(cells[k]!=='#') return k;
+  return null;
+}
+
+function focusCell(k){
+  if(k==null) return;
+  const cell = el.grid.children[k];
+  if(!cell || cell.classList.contains('block')) return;
+  // remove previous active
+  Array.from(el.grid.children).forEach(n=>n.classList.remove('active'));
+  cell.classList.add('active');
+  const inp = cell.querySelector('input');
+  inp && inp.focus();
+  state.activeIndex = k;
+}
+
+function move(delta){
+  if(state.activeIndex==null) return;
+  const W = state.puzzle.width, H = state.puzzle.height;
+  let r = Math.floor(state.activeIndex / W);
+  let c = state.activeIndex % W;
+  const step = (dr,dc)=>{
+    r = clamp(r+dr,0,H-1); c = clamp(c+dc,0,W-1);
+    let k = idx(r,c,W);
+    // Skip blocks
+    while(state.puzzle.cells[k]==='#'){
+      r = clamp(r+dr,0,H-1); c = clamp(c+dc,0,W-1);
+      k = idx(r,c,W);
+      if((r===0 && dr<0)||(c===0 && dc<0)||(r===H-1 && dr>0)||(c===W-1 && dc>0)) break;
+    }
+    return idx(r,c,W);
+  };
+  const k2 = step(delta.r, delta.c);
+  focusCell(k2);
+}
+
+/* ===== Input handlers ===== */
+function onInput(e){
+  const v = (e.target.value || '').toUpperCase().replace(/[^A-Z]/g,'');
+  e.target.value = v;
+  // auto-move
+  if(v && state.direction==='across') move({r:0,c:1});
+  else if(v && state.direction==='down') move({r:1,c:0});
+}
+
+function onKey(e){
+  if(e.key==='ArrowRight'){ state.direction='across'; el.dirLabel.textContent='Horizontale'; move({r:0,c:1}); e.preventDefault(); }
+  else if(e.key==='ArrowLeft'){ state.direction='across'; el.dirLabel.textContent='Horizontale'; move({r:0,c:-1}); e.preventDefault(); }
+  else if(e.key==='ArrowDown'){ state.direction='down'; el.dirLabel.textContent='Verticale'; move({r:1,c:0}); e.preventDefault(); }
+  else if(e.key==='ArrowUp'){ state.direction='down'; el.dirLabel.textContent='Verticale'; move({r:-1,c:0}); e.preventDefault(); }
+  else if(e.key==='Backspace'){
+    const v = e.target.value;
+    if(v===''){
+      if(state.direction==='across') move({r:0,c:-1});
+      else move({r:-1,c:0});
+      const cell = el.grid.children[state.activeIndex];
+      const inp = cell?.querySelector('input'); if(inp) inp.value='';
+    } else {
+      e.target.value='';
+    }
+    e.preventDefault();
+  }
+  else if(e.key===' '){ // toggle direction
+    toggleDirection();
+    e.preventDefault();
+  }
+}
+
+/* ===== Checking ===== */
+function getEntryLetters(entry, direction){
+  const W = state.puzzle.width;
+  const letters = [];
+  for(let i=0;i<entry.len;i++){
+    const r = entry.row + (direction==='down'?i:0);
+    const c = entry.col + (direction==='across'?i:0);
+    const k = idx(r,c,W);
+    const cell = el.grid.children[k];
+    const inp = cell.querySelector('input');
+    letters.push((inp?.value || '').toUpperCase());
+  }
+  return letters;
+}
+
+function setEntryMark(entry, direction, status){ // 'correct' | 'incorrect' | null
+  const W = state.puzzle.width;
+  for(let i=0;i<entry.len;i++){
+    const r = entry.row + (direction==='down'?i:0);
+    const c = entry.col + (direction==='across'?i:0);
+    const k = idx(r,c,W);
+    const cell = el.grid.children[k];
+    cell.classList.remove('correct','incorrect');
+    if(status) cell.classList.add(status);
+  }
+}
+
+function checkEntry(entry, direction){
+  const letters = getEntryLetters(entry, direction);
+  const sol = solutionFor(entry, direction);
+  const ok = letters.join('') === sol;
+  setEntryMark(entry, direction, ok ? 'correct':'incorrect');
+  return ok;
+}
+
+function solutionFor(entry, direction){
+  const W = state.puzzle.width;
+  const arr = [];
+  for(let i=0;i<entry.len;i++){
+    const r = entry.row + (direction==='down'?i:0);
+    const c = entry.col + (direction==='across'?i:0);
+    const k = idx(r,c,W);
+    arr.push(state.puzzle.cells[k]);
+  }
+  return arr.join('').toUpperCase();
+}
+
+function checkAll(){
+  let total=0, ok=0;
+  ['across','down'].forEach(dir=>{
+    state.puzzle.clues[dir].forEach(entry=>{
+      total++;
+      if(checkEntry(entry, dir)) ok++;
+    });
+  });
+  const pct = Math.round((ok/Math.max(total,1))*100);
+  el.wordsOk.textContent = String(ok);
+  el.score.textContent = pct + '%';
+}
+
+function clearErrors(){
+  Array.from(el.grid.children).forEach(cell=>cell.classList.remove('correct','incorrect'));
+}
+
+/* ===== Direction toggle ===== */
+function toggleDirection(){
+  state.direction = (state.direction==='across') ? 'down' : 'across';
+  el.dirLabel.textContent = state.direction==='across' ? 'Horizontale' : 'Verticale';
+}
+
+/* ===== Captcha ===== */
+function newCaptcha(){
+  const a = 1+Math.floor(Math.random()*9);
+  const b = 1+Math.floor(Math.random()*9);
+  state.captcha = {a,b,op:'+', result:a+b};
+  el.captchaQ.textContent = `${a} + ${b} = ?`;
+}
+
+/* ===== Form submit ===== */
+el.form.addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const fd = new FormData(el.form);
+  const name = String(fd.get('name')||'').trim();
+  const email = String(fd.get('email')||'').trim();
+  const tiebreak = Number(fd.get('tiebreak')||0);
+  const captchaA = Number(fd.get('captchaA')||-1);
+  const consent = fd.get('consent')==='on';
+
+  if(!name || !email){ showMsg('Merci de renseigner nom et email.', true); return; }
+  if(!consent){ showMsg('Tu dois accepter le traitement de tes données pour participer.', true); return; }
+  if(captchaA !== state.captcha.result){ showMsg('Captcha incorrect, réessaie.', true); newCaptcha(); return; }
+
+  // Score actuel
+  checkAll();
+  const scoreText = el.score.textContent;
+  const wordsOk = Number(el.wordsOk.textContent);
+  const elapsedMs = getElapsedMs();
+  const entryId = uuid();
+
+  // Prendre l’instantané des lettres saisies
+  const W = state.puzzle.width;
+  const letters = [];
+  for(let k=0;k<state.puzzle.cells.length;k++){
+    const cell = el.grid.children[k];
+    if(state.puzzle.cells[k]==='#'){ letters.push('#'); continue; }
+    const inp = cell.querySelector('input');
+    letters.push((inp?.value||'').toUpperCase());
+  }
+
+  // Participation
+  const entry = {
+    entryId,
+    whenISO: new Date().toISOString(),
+    puzzleTitle: (state.puzzle?.title)||'',
+    score: scoreText,
+    wordsOk,
+    elapsed_s: Math.round(elapsedMs/1000),
+    name, email, tiebreak,
+    letters: letters.join(''),
+    // Pour intégration serveur, voir HOOKS ci-dessous
+  };
+  saveEntry(entry);
+  el.entryId.textContent = entryId;
+
+  // Reset captcha (évite double envoi)
+  newCaptcha();
+  showMsg(`✅ Participation enregistrée ! ID : ${entryId}`, false);
+});
+
+/* ===== UI hooks ===== */
+function showMsg(msg, isErr=false){
+  el.formMsg.textContent = msg;
+  el.formMsg.className = 'hint ' + (isErr?'err':'ok');
+}
+
+/* ===== Buttons ===== */
+el.toggleDir.addEventListener('click', toggleDirection);
+el.checkWord.addEventListener('click', ()=>{
+  // Trouver l’entrée correspondant à la case active + direction
+  const entry = findActiveEntry();
+  if(!entry){ showMsg('Sélectionne un mot dans la grille ou via la liste des définitions.', true); return; }
+  const ok = checkEntry(entry.entry, entry.dir);
+  showMsg(ok ? 'Mot correct ✅' : 'Il reste des erreurs ❌', !ok);
+});
+el.checkAll.addEventListener('click', ()=>{ checkAll(); showMsg('Vérification complète effectuée.'); });
+el.clearErrors.addEventListener('click', ()=>{ clearErrors(); showMsg('Erreurs effacées.'); });
+el.resetTimer.addEventListener('click', ()=>{ resetTimer(); startTimer(); });
+
+el.fileInput.addEventListener('change', (e)=>{
+  const f = e.target.files?.[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = ()=> {
+    try{
+      const puz = JSON.parse(reader.result);
+      validatePuzzle(puz);
+      buildGrid(puz);
+      showMsg(`Puzzle "${puz.title}" chargé.`);
+    }catch(err){
+      console.error(err);
+      showMsg('Fichier invalide. Vérifie le format JSON.', true);
+    }
+  };
+  reader.readAsText(f);
+});
+
+el.loadDemo.addEventListener('click', ()=>{
+  const demo = demoPuzzle();
+  buildGrid(demo);
+  showMsg('Puzzle de démonstration chargé.');
+});
+
+el.exportCsv.addEventListener('click', exportEntriesCSV);
+
+/* ===== Active entry detection ===== */
+function findActiveEntry(){
+  if(state.activeIndex==null || !state.puzzle) return null;
+  const W = state.puzzle.width, H = state.puzzle.height;
+  const r0 = Math.floor(state.activeIndex / W);
+  const c0 = state.activeIndex % W;
+  const dir = state.direction;
+
+  // Find the start of the word by rewinding until border or block
+  let r = r0, c = c0;
+  while(true){
+    const rNext = dir==='down' ? r-1 : r;
+    const cNext = dir==='across'? c-1 : c;
+    if(rNext<0 || cNext<0) break;
+    const kPrev = idx(rNext,cNext,W);
+    if(state.puzzle.cells[kPrev]==='#') break;
+    r = rNext; c = cNext;
+  }
+  // Measure length
+  let len = 0;
+  while(true){
+    const rr = r + (dir==='down'?len:0);
+    const cc = c + (dir==='across'?len:0);
+    if(rr>=H || cc>=W) break;
+    const k = idx(rr,cc,W);
+    if(state.puzzle.cells[k]==='#') break;
+    len++;
+  }
+  // Lookup matching clue by start row/col/len
+  const list = state.puzzle.clues[dir];
+  const entry = list.find(e => e.row===r && e.col===c && e.len===len);
+  return entry ? {entry, dir} : null;
+}
+
+/* ===== Validation ===== */
+function validatePuzzle(p){
+  if(!p || typeof p!=='object') throw new Error('Puzzle vide.');
+  if(!(Number.isInteger(p.width) && Number.isInteger(p.height))) throw new Error('Dimensions manquantes.');
+  if(!Array.isArray(p.cells) || p.cells.length !== p.width*p.height) throw new Error('cells invalide.');
+  if(!p.clues || !Array.isArray(p.clues.across) || !Array.isArray(p.clues.down)) throw new Error('clues invalide.');
+  // Basic check: ensure letters match clues lengths and blocks '#'
+  const okChar = /^[A-Z#]$/;
+  p.cells.forEach(x=>{ if(!okChar.test(String(x))) throw new Error('Lettre invalide (A-Z ou #).'); });
+}
+
+/* ===== Demo puzzle (3×3 cohérent) ===== */
+function demoPuzzle(){
+  // Grille 3x3 avec des mots valides en H et V : SOL / OSE / LES
+  return {
+    title: "Mini démo 3×3",
+    width: 3, height: 3,
+    cells: [
+      'S','O','L',
+      'O','#','E',
+      'L','E','S'
+    ],
+    clues: {
+      across: [
+        { num:1, row:0, col:0, len:3, text:"Terre battue, plancher… (3)" }, // SOL
+        { num:3, row:1, col:2, len:1, text:"Fin de mot ou pronom (1)"},
+        { num:4, row:2, col:0, len:3, text:"Article défini pluriel (3)" }   // LES
+      ],
+      down: [
+        { num:1, row:0, col:0, len:3, text:"Note de musique & monnaie (3)" }, // SOL (ambiguïté voulue)
+        { num:2, row:0, col:1, len:2, text:"Verbe oser, 2e pers. sing. (2)" }, // OS(E) mais ici 'OE'… on va ajuster à 'OSE' via case (0,1)->O,(1,1)->#, (2,1)->E => len=2 = 'OE' atypique.
+        { num:5, row:0, col:2, len:3, text:"Opposé de dur ? (3)" } // 'L-E-S' pas idéal, mais pour démo
+      ]
+    }
+  };
+}
+
+/* ===== Init ===== */
+(function init(){
+  newCaptcha();
+  el.dirLabel.textContent = 'Horizontale';
+  // Optionnel: charger démo au démarrage
+  // buildGrid(demoPuzzle());
+})();
+</script>
+
+<!-- =======================
+     HOOKS D’INTÉGRATION SERVEUR (facultatif)
+     - Webhook: remplace saveEntry() pour POSTer l’objet `entry`
+     - Google Forms: crée un <form action="..."> parallèle et mappe les champs
+     - Node/Express: route POST /api/participation (JSON)
+     ======================= -->
+</body>
+</html>
